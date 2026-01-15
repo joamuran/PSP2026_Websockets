@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="ca">
+  <head>
+    <meta charset="utf-8" />
+    <title>Pujada + Notificació (HTTP + WebSocket unicast)</title>
+    <style>
+      body { font-family: system-ui, sans-serif; padding: 16px; }
+      pre { background: #f5f5f5; padding: 12px; overflow: auto; }
+      .row { margin: 10px 0; }
+    </style>
+  </head>
+  <body>
+    <h1>Pujar fitxer JSON i rebre notificació per WebSocket (unicast)</h1>
+
+    <div class="row">
+      <strong>ClientId:</strong> <span id="clientIdLabel"></span>
+    </div>
+
+    <div class="row">
+      <input type="file" id="fileInput" accept=".json,application/json" />
+      <button id="uploadButton">Pujar fitxer</button>
+    </div>
+
+    <h3>Resposta HTTP</h3>
+    <pre id="httpResponse">(encara res)</pre>
+
+    <h3>Notificacions WebSocket</h3>
+    <pre id="wsLog">(encara res)</pre>
+
+    <script>
+      /**
+       * 1) Generem un clientId persistent per identificar aquesta instal·lació/pestanya.
+       *    (És el substitut docent de JWT, però sense seguretat.)
+       */
+      const clientId =
+        localStorage.getItem("clientId") || (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()));
+
+      localStorage.setItem("clientId", clientId);
+      document.getElementById("clientIdLabel").textContent = clientId;
+
+      /**
+       * 2) Obrim WebSocket i fem handshake d'aplicació: {type:"hello", clientId}
+       */
+      const ws = new WebSocket("ws://localhost:8080/ws");
+
+      ws.addEventListener("open", () => {
+        ws.send(JSON.stringify({ type: "hello", clientId }));
+        appendWsLog({ info: "WS open. Enviat hello amb clientId." });
+      });
+
+      ws.addEventListener("message", (event) => {
+        // Ací arriben els missatges del servidor (welcome i finished)
+        let data;
+        try {
+          data = JSON.parse(event.data);
+        } catch {
+          data = { raw: event.data };
+        }
+        appendWsLog(data);
+      });
+
+      ws.addEventListener("close", (e) => {
+        appendWsLog({ info: "WS close", code: e.code, reason: e.reason });
+      });
+
+      ws.addEventListener("error", (e) => {
+        appendWsLog({ info: "WS error", detail: String(e) });
+      });
+
+      function appendWsLog(obj) {
+        const pre = document.getElementById("wsLog");
+        const prev = pre.textContent === "(encara res)" ? "" : pre.textContent + "\n";
+        pre.textContent = prev + JSON.stringify(obj, null, 2);
+      }
+
+      /**
+       * 3) Pujada del fitxer JSON via multipart/form-data:
+       *    - file: el fitxer
+       *    - clientId: identificador del client (per fer unicast)
+       */
+      document.getElementById("uploadButton").addEventListener("click", async () => {
+        const fileInput = document.getElementById("fileInput");
+        const file = fileInput.files[0];
+
+        if (!file) {
+          document.getElementById("httpResponse").textContent = "Selecciona un fitxer JSON.";
+          return;
+        }
+
+        const formData = new FormData();
+        formData.append("file", file);
+        formData.append("clientId", clientId);
+
+        try {
+          const res = await fetch("http://localhost:8080/upload", {
+            method: "POST",
+            body: formData,
+          });
+
+          const txt = await res.text();
+          // Pot ser JSON o error; provem parsejar
+          let data;
+          try { data = JSON.parse(txt); } catch { data = { raw: txt }; }
+
+          document.getElementById("httpResponse").textContent = JSON.stringify(data, null, 2);
+        } catch (err) {
+          document.getElementById("httpResponse").textContent = "Error en la pujada: " + String(err);
+        }
+      });
+    </script>
+  </body>
+</html>
+
