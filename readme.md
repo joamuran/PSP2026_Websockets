@@ -147,7 +147,7 @@ sequenceDiagram
     participant Client
     participant Server
 
-    Client->>Server: HTTP GET /endpoint<br\>Upgrade: websocket
+    Client->>Server: HTTP GET /endpoint <br> Upgrade: websocket
     Server-->>Client: 101 Switching Protocols
     Note over Client,Server: Connexió WebSocket establerta
 ```
